@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <map>
 #include <set>
@@ -309,6 +309,8 @@ inline bool EmitCommonInst(
                 out += ind + "{ uint _old = _exec; uint _src = " + s0 + "; " + d + " = _old; _exec = (_old | _src); _scc = (_exec != 0u) ? 1u : 0u; }\n"; break;
             case kSop1Andn2SaveexecB32: case kSop1Andn2SaveexecB64:
                 out += ind + "{ uint _old = _exec; uint _src = " + s0 + "; " + d + " = _old; _exec = (_src & (~_old)); _scc = (_exec != 0u) ? 1u : 0u; }\n"; break;
+            case 0x41u: // s_nand_saveexec_b32 (gfx1034)
+                out += ind + "{ uint _old = _exec; uint _src = " + s0 + "; " + d + " = _old; _exec = (~(_old & _src)) & 1u; _scc = (_exec != 0u) ? 1u : 0u; }\n"; break;
             default:
                 if (!opts.allowFallbackOps) { err = "unsupported SOP1 opcode"; return false; }
                 out += ind + d + " = " + s0 + ";\n"; break;
@@ -354,6 +356,10 @@ inline bool EmitCommonInst(
                 out += ind + d + " = (" + a + " * " + b + ");\n"; break;
             case kSop2MulHiU32:
                 out += ind + "{ uint _a = " + a + ", _b = " + b + "; uint _a0 = _a & 0xFFFFu, _a1 = _a >> 16u, _b0 = _b & 0xFFFFu, _b1 = _b >> 16u; uint _m = ((_a0 * _b0) >> 16u) + ((_a0 * _b1) & 0xFFFFu) + ((_a1 * _b0) & 0xFFFFu); " + d + " = (_a1 * _b1) + ((_a0 * _b1) >> 16u) + ((_a1 * _b0) >> 16u) + (_m >> 16u); }\n"; break;
+            case 0x2Eu: case 0x2Fu: case 0x30u: case 0x31u: { // s_lshl{1..4}_add_u32 (gfx1034)
+                const unsigned sh = (i.opcode - 0x2Eu) + 1u;
+                out += ind + "{ uint _s = (" + a + " << " + std::to_string(sh) + "u); uint _r = (_s + " + b + "); _scc = (_r < _s) ? 1u : 0u; " + d + " = _r; }\n"; break;
+            }
             case kSop2BfeU32:
                 out += ind + "{ uint _off = (" + b + " & 31u); uint _w = ((" + b + " >> 16u) & 127u); "
                      + d + " = (_w == 0u) ? 0u : ((_w >= 32u) ? (" + a + " >> _off) : ((" + a + " >> _off) & ((1u << _w) - 1u))); }\n"; break;
@@ -513,6 +519,7 @@ inline bool EmitCommonInst(
             case kVop2SubF16:       out += ind + d + " = f32tof16(f16tof32(" + u0 + ") - f16tof32(" + u1 + "));\n"; break;
             case kVop2MulF16:       out += ind + d + " = f32tof16(f16tof32(" + u0 + ") * f16tof32(" + u1 + "));\n"; break;
             case kVop2FmacF16:      out += ind + d + " = f32tof16(mad(f16tof32(" + u0 + "), f16tof32(" + u1 + "), f16tof32(" + d + ")));\n"; break;
+            case 0x2Fu:             out += ind + d + " = ((f32tof16(" + f0 + ") & 0xFFFFu) | ((f32tof16(" + f1 + ") & 0xFFFFu) << 16u));\n"; break; // v_cvt_pkrtz_f16_f32_e32 (gfx1034)
             default:
                 if (!opts.allowFallbackOps) { err = "unsupported VOP2 opcode"; return false; }
                 out += ind + d + " = (" + u0 + " + " + u1 + ");\n"; break;
@@ -577,6 +584,7 @@ inline bool EmitCommonInst(
                 case kVop2SubNcU32:     out += ind + d + " = (" + u0 + " - " + u1 + ");\n"; return true;
                 case kVop2AddCoCiU32:   out += ind + "{ uint _r = (" + u0 + " + " + u1 + " + (" + u2 + " & 1u)); " + SdstLhs(i.sdst) + " = (_r < " + u0 + ") ? 1u : 0u; " + d + " = _r; }\n"; return true;
                 case kVop2FmacF32:      emitF("mad(" + f0 + ", " + f1 + ", asfloat(" + d + "))"); return true;
+                case 0x2Fu:             out += ind + d + " = ((f32tof16(" + f0 + ") & 0xFFFFu) | ((f32tof16(" + f1 + ") & 0xFFFFu) << 16u));\n"; return true; // v_cvt_pkrtz_f16_f32_e64 (VOP3 0x12F, gfx1034)
                 default: break;
             }
         }
@@ -590,6 +598,7 @@ inline bool EmitCommonInst(
                 case kVop1RcpF32:  emitF("rcp(" + f0 + ")"); return true;
                 case kVop1RsqF32:  emitF("rsqrt(" + f0 + ")"); return true;
                 case kVop1SqrtF32: emitF("sqrt(" + f0 + ")"); return true;
+                case 0x20u:        emitF("frac(" + f0 + ")"); return true; // v_fract_f32_e64 (VOP3 0x1A0, gfx1034)
                 default: break;
             }
         }
@@ -621,6 +630,8 @@ inline bool EmitCommonInst(
             case kVop3Or3B32:    out += ind + d + " = (" + u0 + " | " + u1 + " | " + u2 + ");\n"; break;
             case kVop3ReadlaneB32: out += ind + SdstLhs(i.vdst) + " = " + u0 + ";\n"; break;
             case kVop3WritelaneB32: out += ind + d + " = " + u0 + ";\n"; break;
+            case 0x365u:            out += ind + d + " = " + u1 + ";\n"; break; // v_mbcnt_lo_u32_b32 (SM 5.0 lane-0 semantics, gfx1034)
+            case 0x37Fu:            out += ind + d + " = (" + u0 + " + " + u1 + ");\n"; break; // v_add_nc_i32 (gfx1034)
             default:
                 if (!opts.allowFallbackOps) {
                     char b[64];

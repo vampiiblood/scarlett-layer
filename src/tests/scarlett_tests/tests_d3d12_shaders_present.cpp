@@ -1857,7 +1857,7 @@ bool TestD3D12XsFeatureCapsQueryE2E() {
         reinterpret_cast<void**>(devX.GetAddressOf()))));
 
     D3D12_FEATURE_DATA_SHADER_MODEL sm{};
-    sm.HighestShaderModel = D3D_SHADER_MODEL_6_8;
+    sm.HighestShaderModel = static_cast<D3D_SHADER_MODEL>(0x68); // D3D_SHADER_MODEL_6_8 (SDK 10.0.22621 compat)
     SC_EXPECT(SUCCEEDED(devX->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm))));
     SC_EXPECT(sm.HighestShaderModel >= D3D_SHADER_MODEL_6_0);
 
